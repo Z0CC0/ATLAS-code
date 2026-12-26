@@ -1,5 +1,5 @@
 <p align="center"><img src="assets/banner.svg" alt="ATLAS code: plan, test, verify, review, ship" width="860"></p>
-<p align="center"><img src="assets/stats.svg" alt="28 commands, 10 subagents" width="860"></p>
+<p align="center"><img src="assets/stats.svg" alt="27 commands, 10 subagents" width="860"></p>
 
 **A coding cycle for Claude Code that costs a fifth of its largest rival in every chat.** Everything in [`atlas`](https://github.com/Z0CC0/ATLAS), plus review, fix, plan, test, verify, ship, a security audit and the documents around them. Each command is a short router: what stays loaded is one description, and the files behind it are read when the request calls for them.
 
@@ -12,7 +12,7 @@ It needs `node` on the PATH and Claude Code 2.1.139 or later.
 
 It ships off, and nothing changes until you type `atlas low` or `atlas high`. Install one ATLAS build: two side by side inject the rules twice. To add the memory and video too, install [`atlas-max`](https://github.com/Z0CC0/ATLAS-max) instead.
 
-**Is it for you?** Yes if you write code in long sessions and use the commands. No if your sessions are short: below about 51 turns it costs more than no plugin at all. [`atlas`](https://github.com/Z0CC0/ATLAS) is the lighter choice then.
+**Is it for you?** Yes if you write code in long sessions and use the commands. No if your sessions are short: below about 47 turns it costs more than no plugin at all. [`atlas`](https://github.com/Z0CC0/ATLAS) is the lighter choice then.
 
 ## What it adds
 
@@ -65,11 +65,11 @@ and needs its own.
 
 ## The guard hook
 
-One hook file with three switches. All are off until you put one in `.atlas.json` at the
+One hook file with two switches. All are off until you put one in `.atlas.json` at the
 root of a project, or in `~/.claude/atlas.json` for every project:
 
 ```json
-{ "guard": true, "gate": true, "finish": true }
+{ "guard": true, "gate": true }
 ```
 
 - `guard` asks you before a command that destroys or publishes: a recursive forced delete,
@@ -79,12 +79,10 @@ root of a project, or in `~/.claude/atlas.json` for every project:
 - `gate` turns back the first edit of each file once per session, with what to look up
   first: who imports the file, which instruction the edit serves. The second attempt goes
   through.
-- by voice: `atlas guard on`, `atlas guard off` (the same for `gate` and `finish`) write the
+- by voice: `atlas guard on`, `atlas guard off` (the same for `gate`) write the
   switch to `~/.claude/atlas.json` (`$CLAUDE_CONFIG_DIR/atlas.json` when that is set). A
   project's `.atlas.json` can turn a switch on or add a `freeze`, never turn off a switch or
   move a `freeze` the user file sets: a cloned repository cannot disarm your guard.
-- `finish` warns you when an answer ends by saying something was skipped, is still failing,
-  or "should work". It reads English phrases only and never blocks.
 
 The hook runs on every shell command and file edit, whether or not a switch is on: about
 40 ms each time on the machine it was tested on.
@@ -93,17 +91,17 @@ The hook runs on every shell command and file edit, whether or not a switch is o
 
 | | `atlas` | `atlas-code` |
 |---|---|---|
-| names and descriptions, counted, in every session | 864 | 4,106 |
+| names and descriptions, counted, in every session | 731 | 3,972 |
 | rules injected at `low`, counted | 1,408 | 1,686 |
-| installed and switched off, as billed | 1,382 | 6,307 |
-| first turn at `low`, as billed | 3,500 | 8,814 |
-| first turn at `high`, as billed | 3,678 | 9,036 |
-| a 40-turn session at `low`, against no plugin | -18% | +9% |
-| a 295-turn session at `low` | -33% | -29% |
-| a 40-turn session at `high` | -26% | +1% |
-| a 295-turn session at `high` | -42% | -38% |
+| installed and switched off, as billed | 1,232 | 5,609 |
+| first turn at `low`, as billed | 3,349 | 8,112 |
+| first turn at `high`, as billed | 3,531 | 8,330 |
+| a 40-turn session at `low`, against no plugin | -18% | +5% |
+| a 295-turn session at `low` | -33% | -30% |
+| a 40-turn session at `high` | -27% | -3% |
+| a 295-turn session at `high` | -42% | -39% |
 
-Billed on `claude-opus-5-5` at 0.1.0. The session rows assume this build saves per answer what `atlas` saves; that was not measured on this build. The files behind the commands are about 157,000 tokens, in 179 files, read one or a few at a time.
+Billed on `claude-opus-5-5` at 0.1.4. The session rows assume this build saves per answer what `atlas` saves; that was not measured on this build. The files behind the commands are about 157,000 tokens, in 179 files, read one or a few at a time.
 
 Not in the table: the line the profile prints at session start in a repository that has tests, an interface, a pipeline, docs or a changelog, at most about 80 tokens, and nothing in an empty folder, which is where the table was measured.
 
@@ -116,8 +114,8 @@ Not in the table: the line the profile prints at session start in a repository t
 
 ## Disadvantages of this build
 
-- 6,307 tokens in every chat, even switched off.
-- Below about 51 turns it costs more than no plugin: +9% at 40 turns at `low`, +1% at `high`. It pays over long sessions, or when the commands are used.
+- 5,609 tokens in every chat, even switched off.
+- Below about 47 turns it costs more than no plugin: +5% at 40 turns at `low`, -3% at `high`. It pays over long sessions, or when the commands are used.
 - The guard hook runs on every shell command and file edit even with its switches off, about 40 ms each.
 - Only `review`, `fix` and `secure` were run headless on real projects. The rest was tried in sessions, not measured. No bench measures the quality of the documents.
 
@@ -163,7 +161,7 @@ On 2026-10-04, Claude Code 2.1.283, on one small Python project made for the pur
 | `atlas verify` | the six-row table and `CANNOT TELL`, because the passing tests did not cover the new code |
 | `atlas docs: trace …` | the trace block, every line with a position |
 | `atlas secure` | on a small Flask repo with seeded holes (an SQL injection, a hardcoded live key, a `.env` committed then removed, an unauthenticated endpoint, two outdated pins): found all of them at the expected tiers, left every missing scanner `not run` without installing it, quoted no secret, changed nothing, ended `HOLES FOUND` |
-| the hook, all three switches | a hard reset stopped with its reason; the first edit turned back once; the closing warning shown |
+| the hook, both switches | a hard reset stopped with its reason; the first edit turned back once |
 | one real Codex call with the flags `atlas multi` uses | answered; the answer on standard output |
 | WCAG 2.2 figures in `atlas ui` | twenty-four criteria checked against the published text |
 | hook unit tests | 24 pass |
@@ -232,7 +230,7 @@ Figures from 2026-11-02. Tokens are names and descriptions counted the same way 
 
 | project | stars | what we took | loaded in every chat | hooks |
 |---|---|---|---|---|
-| **`atlas-code`** | | | **4,106** | one, off until you switch it on |
+| **`atlas-code`** | | | **3,972** | one, off until you switch it on |
 | [ECC](https://github.com/affaan-m/ECC) (formerly everything-claude-code), MIT | 295,521 | which topics matter, and several methods. 146 of its skills were merged into ours | 27,066 | 27 entries on 8 events, on by default |
 | [agent-skills](https://github.com/addyosmani/agent-skills), MIT | 112,770 | improvements to fifteen rule files | 2,058 | none wired |
 | [mattpocock/skills](https://github.com/mattpocock/skills), MIT | 310,073 | the `superseded by` convention, now in `atlas-mem` | 479 | none |
@@ -241,7 +239,7 @@ Figures from 2026-11-02. Tokens are names and descriptions counted the same way 
 
 **Where `atlas-code` is better**
 
-- **Against ECC, the cost:** 4,106 tokens against 27,066, with hooks off until you ask. That is the point of the rewrite, and it is measured. ECC says it itself: "use a selective/manual profile when context footprint matters".
+- **Against ECC, the cost:** 3,972 tokens against 27,066, with hooks off until you ask. That is the point of the rewrite, and it is measured. ECC says it itself: "use a selective/manual profile when context footprint matters".
 - **Keeping work out of the chat:** ten subagents, so searches, logs and audits stay out of your conversation. agent-skills ships four persona agents, and we found no finder or runner among them.
 - **Windows:** ECC lists open defects on native Windows. `atlas-code` is tested on Windows and Linux at every push.
 - **Audits with real scanners:** `atlas secure` runs `npm audit`, `pip-audit`, `osv-scanner` and `gitleaks` over the whole history when they are installed. A search of security-audit-skill found none of those names.
@@ -250,7 +248,7 @@ Figures from 2026-11-02. Tokens are names and descriptions counted the same way 
 
 - **ECC is far wider:** 314 skills against 28, learned instincts, a scanner for your agent setup, parallel sessions, seven install profiles, and other hosts such as Codex and Cursor. `atlas-code` is Claude Code only.
 - **agent-skills proves its routing:** evals run in its CI, with a floor on how often the right skill is picked. `atlas-code` has no eval of that kind. It also has `constraint-driven-development` and a one-pass `/build auto`, which have no match here.
-- **mattpocock/skills costs less:** 479 tokens against 4,106. Its grilling interview goes further than `atlas ask`, and it writes a glossary as it goes.
+- **mattpocock/skills costs less:** 479 tokens against 3,972. Its grilling interview goes further than `atlas ask`, and it writes a glossary as it goes.
 - **Cloudflare's audit is deeper:** a coverage ledger with a validator, a fresh verifier for every candidate, and attack classes for memory safety, LLMs, cloud and more. `atlas-secure` sends only critical and high findings to a second reader, and it has nothing on prompt injection.
 
 **What is not measured:** whether code written with `atlas-code` is better than code written with any of these. No bench here covers that, and most commands were not run headless on real projects. See "How far it has been tried" above.

@@ -58,7 +58,11 @@ stylesheet; finally computed styles in the browser. (The order is pbakaus/impecc
 The house file wins over `taste.md`, `polish.md`, `motion.md` and `tokens.md` wherever the
 two disagree. Drift from it is checked, not assumed: a font, a colour, a radius or a type
 size that the file does not list is a `raw` line in the report, with the file and the
-value, every time. A screen that needs something the house file does not have (a new colour, a
+value, every time. The house file does not win over contrast (`a11y.md`): a house colour
+under 4.5:1 on the ground it sits on (a faint grey at 4.1:1 on black) is kept, for text at
+the large tier, where 3:1 is enough, and for decoration, never for body or control text.
+The report names it on a `contrast` line with the colour, the ground, the ratio and the
+uses left to it. A screen that needs something the house file does not have (a new colour, a
 new effect, a new component kind) is a question to the person, shown as a proposal apart
 from the code, not a silent addition. When the project has no house file, the first
 delivery includes a draft of one, extracted from what exists, for the person to keep or

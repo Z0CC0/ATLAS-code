@@ -85,7 +85,10 @@ The cheap checks are run, not read for: `node "${CLAUDE_PLUGIN_ROOT}/skills/atla
 prints, with file and line, `transition: all`, an entrance from `scale(0)`, `100vh`, a
 transition on a layout property, a loop that never ends, an image with no `alt`, a click on
 a `div`, headings out of order, an outline removed with no focus style, zoom disabled, and
-motion with reduced motion nowhere. A clean run says only that these are absent. Still done
+motion with reduced motion nowhere. The project tallies (sizes, faces, radii, shadows) are
+held to the scale the project declares in a DESIGN.md, a tokens.json or a tokens stylesheet,
+and to `taste.md` only where it declares none; the `limits` line says which held each.
+A clean run says only that these are absent. Still done
 by reading: `ease-in` on
 something entering; an entrance from `scale(0)` (start at 0.95 to 0.98); `100vh` on a
 phone (use `svh` or `dvh`); a pulse, bounce or ping that loops forever; a hover that moves

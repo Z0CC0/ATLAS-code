@@ -69,7 +69,9 @@ borders or tonal lifts, saturated accents desaturated a step.
 A dark ground is not `#000`: a near-black carrying a trace of the palette's hue, with the
 surfaces above it in three or four steps an equal lightness apart. Check: no background
 computes to `rgb(0, 0, 0)`, and neighbouring steps differ by the same lightness within one
-point. (The stepped dark grounds: the collected DESIGN.md files.)
+point. (The stepped dark grounds: the collected DESIGN.md files.) This is the rule for a
+project that has decided nothing: a palette of its own (`house.md`, a DESIGN.md, a token
+file) that sets `#000000` is right, and the check is not run against it.
 
 ## Surfaces and depth
 
@@ -119,7 +121,10 @@ cards, list items and alerts; a modal for a task that interrupts nothing and pro
 focus; monospace worn as a costume for "technical"; the big-number-small-label metric
 template; hard offset shadows (`4px 4px 0`) outside a design that is actually brutalist;
 light or dark chosen because of the product's category instead of where it is used.
-(pbakaus/impeccable's refuse list, Apache-2.0.)
+(pbakaus/impeccable's refuse list, Apache-2.0.) The metric refusal is for decorative
+numbers with no source. When measured numbers are what the page proves, they may be shown
+large, each with its source and its limit beside it in the same block ("4.1 s, median of 30
+runs on a 2019 laptop"); a number that cannot carry both is not shown that way.
 On a page that persuades, also: text filled with a gradient; a coloured glow behind the
 hero; a grid-line background at a fixed cell; a blinking cursor in the hero; a pulsing dot
 with no live data behind it; section numbers 01, 02, 03. Each is a default refusal that a

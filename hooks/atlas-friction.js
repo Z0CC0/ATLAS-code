@@ -20,7 +20,9 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-const MAX_BYTES = 150 * 1024 * 1024;
+// 204 MB were read and counted in 0.8 s on the machine this was written on; the prompt hook that
+// calls this has five seconds, so the limit is where that would run out, not where memory would.
+const MAX_BYTES = 800 * 1024 * 1024;
 const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 // The text of a tool result as the model read it. An image is counted as an image, never as
@@ -37,11 +39,26 @@ function resultText(content) {
 
 /** The rows of the main conversation, parsed; a line that is not JSON is skipped. */
 function rows(file) {
+  // Read in pieces: a long session's transcript is hundreds of megabytes, and one string of the
+  // whole file is the first thing that stops fitting. Lines are cut on the bytes, so a character
+  // split between two pieces is never decoded in halves.
   const out = [];
-  for (const l of fs.readFileSync(file, 'utf8').split('\n')) {
-    if (!l) continue;
-    try { const r = JSON.parse(l); if (r && r.isSidechain !== true) out.push(r); } catch (e) { /* a torn last line */ }
-  }
+  const take = (b) => { if (!b.length) return; try { const r = JSON.parse(b.toString('utf8')); if (r && r.isSidechain !== true) out.push(r); } catch (e) { /* a torn last line */ } };
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(8 * 1024 * 1024);
+    let rest = Buffer.alloc(0), n;
+    while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+      let from = 0, at;
+      while ((at = buf.indexOf(10, from)) !== -1 && at < n) {
+        take(rest.length ? Buffer.concat([rest, buf.subarray(from, at)]) : buf.subarray(from, at));
+        rest = Buffer.alloc(0);
+        from = at + 1;
+      }
+      rest = Buffer.concat([rest, buf.subarray(from, n)]);
+    }
+    take(rest);
+  } finally { fs.closeSync(fd); }
   return out;
 }
 

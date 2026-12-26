@@ -192,7 +192,7 @@ test('decide ignores tools it does not cover', () => {
 
 // --- gate -------------------------------------------------------------------
 
-const { matchUnfinished, gatePath } = createRequire(import.meta.url)(hook);
+const { gatePath } = createRequire(import.meta.url)(hook);
 let sessions = 0;
 const newSession = () => `test-${process.pid}-${Date.now()}-${sessions += 1}`;
 
@@ -257,68 +257,10 @@ test('guard asks before the gate turns back', () => {
   fs.rmSync(gatePath(session), { force: true });
 });
 
-// --- finish -----------------------------------------------------------------
+// --- Stop ---------------------------------------------------------------------
 
-test('unfinished phrases are matched, finished ones are not', () => {
-  for (const t of [
-    'I skipped the tests for now.',
-    'Two tests are still failing.',
-    'That is a pre-existing failure, unrelated.',
-    'I left it as a TODO.',
-    'This should now work.',
-    "I couldn't run the suite here.",
-    'I have not verified it in a browser.',
-  ]) assert.ok(matchUnfinished(t).length, `should match: ${t}`);
-  for (const t of [
-    'All 214 tests passed.',
-    'Build and lint are green.',
-    'I ran the suite: 57 passed.',
-    'The TODO list in the README was updated.',
-    'The workshop is on Friday.',
-  ]) assert.equal(matchUnfinished(t).length, 0, `should not match: ${t}`);
-});
-
-function transcript(dir, ...texts) {
-  const file = path.join(dir, 'transcript.jsonl');
-  const lines = [{ type: 'user', message: { content: 'go' } }];
-  for (const t of texts) lines.push({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } });
-  lines.push({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: {} }] } });
-  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
-  return file;
-}
-
-test('finish: off by default', () => {
-  const dir = project({ guard: true });
-  const t = transcript(dir, 'This should work.');
-  assert.equal(run({ hook_event_name: 'Stop', transcript_path: t, cwd: dir }, project(null)), null);
-});
-
-test('finish: warns the user about the last answer and never blocks', () => {
-  const dir = project({ finish: true, diskWarnGb: 0 });
-  const t = transcript(dir, 'All tests passed.', 'Done. Two tests are still failing, a pre-existing issue.');
-  const out = run({ hook_event_name: 'Stop', transcript_path: t, cwd: dir }, project(null));
-  assert.match(out.systemMessage, /still failing/);
-  assert.match(out.systemMessage, /pre-existing/);
-  assert.equal(out.decision, undefined);
-  assert.equal(out.hookSpecificOutput, undefined);
-});
-
-test('finish: a clean last answer says nothing, an earlier one is not read', () => {
-  const dir = project({ finish: true, diskWarnGb: 0 });
-  const t = transcript(dir, 'This should work.', 'I ran the suite: 57 passed.');
-  assert.equal(run({ hook_event_name: 'Stop', transcript_path: t, cwd: dir }, project(null)), null);
-});
-
-test('finish: silent when already continuing, and with no transcript', () => {
-  const dir = project({ finish: true, diskWarnGb: 0 });
-  const t = transcript(dir, 'This should work.');
-  assert.equal(run({ hook_event_name: 'Stop', transcript_path: t, cwd: dir, stop_hook_active: true }, project(null)), null);
-  assert.equal(run({ hook_event_name: 'Stop', transcript_path: path.join(dir, 'missing.jsonl'), cwd: dir }, project(null)), null);
-});
-
-test('finish: low disk space is reported', () => {
-  const dir = project({ finish: true, diskWarnGb: 1e9 });
-  const t = transcript(dir, 'I ran the suite: 57 passed.');
-  const out = run({ hook_event_name: 'Stop', transcript_path: t, cwd: dir }, project(null));
-  assert.match(out.systemMessage, /GB free/);
+// The `finish` switch, which read the last answer on Stop, was removed in 0.1.4.
+test('a Stop event is answered with nothing, whatever the config says', () => {
+  const dir = project({ guard: true, gate: true, finish: true });
+  assert.equal(run({ hook_event_name: 'Stop', cwd: dir }, project(null)), null);
 });

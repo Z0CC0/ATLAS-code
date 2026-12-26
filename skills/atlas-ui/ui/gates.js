@@ -148,6 +148,12 @@ async function atlasGates(arg) {
   const shown = (el) => { const s = st(el); if (s.visibility !== 'visible' || s.display === 'none') return false; const r = textRect(el); return !!r && r.width > 1 && r.height > 1; };
   const HIDDEN_ON_PURPOSE = 'nav, dialog:not([open]), [role=dialog], [role=menu], [role=listbox], [role=tooltip], [aria-hidden=true], [hidden], [inert], details:not([open])';
 
+  // A translucent surface shows what is behind it: the layers are blended from the bottom up,
+  // so a veil of 6 percent white over black reads as the dark grey it paints.
+  const compose = (layers) => { let g = CANVAS; for (let i = layers.length - 1; i >= 0; i--) g = blend(layers[i], g); return g; };
+  // A backdrop filter that only blurs leaves a flat colour flat; any other filter changes it.
+  const blurOnly = (f) => /^(?:blur\([^)]*\)\s*)+$/.test(f.trim());
+
   // The ground behind a text, in paint order when it is on screen, by its ancestors otherwise.
   const MEDIA = new Set(['IMG', 'VIDEO', 'CANVAS', 'IFRAME', 'PICTURE', 'OBJECT', 'EMBED']);
   const groundAt = (el, rect) => {
@@ -166,13 +172,12 @@ async function atlasGates(arg) {
       if (n instanceof SVGElement && n.tagName.toLowerCase() === 'svg' && n !== el) return { unknown: 'over svg' };
       const s = st(n);
       if (s.backgroundImage && s.backgroundImage !== 'none') return { unknown: 'over a gradient or image' };
-      if (s.backdropFilter && s.backdropFilter !== 'none') return { unknown: 'over a backdrop filter' };
+      // Glass over flat colours: the loop goes on down, and an image or media below still stops it.
+      if (s.backdropFilter && s.backdropFilter !== 'none' && !blurOnly(s.backdropFilter)) return { unknown: 'over a backdrop filter' };
       const c = rgba(s.backgroundColor);
       if (c.a > 0) { layers.push(c); if (c.a >= 0.999) break; }
     }
-    let g = CANVAS;
-    for (let i = layers.length - 1; i >= 0; i--) g = blend(layers[i], g);
-    return { color: g };
+    return { color: compose(layers) };
   };
   const isLarge = (s) => px(s.fontSize) >= 24 || (px(s.fontSize) >= 18.66 && (parseInt(s.fontWeight, 10) || 400) >= 700);
   const contrastOf = (el, rect) => {
@@ -226,6 +231,38 @@ async function atlasGates(arg) {
   // ---- one scroll from top to bottom: covered text, reveals, contrast in paint order ---------
   const seenVisible = new Set(), seenHidden = new Set(), contrastBest = new Map(), covered = new Map();
   const inView = (r) => r && r.top >= 0 && r.bottom <= LH && r.left >= 0 && r.right <= LW;
+  // A card made one link: the link, or its ::before or ::after, is absolutely placed over the
+  // card it sits in, and the link holds the card's title or is labelled by its text. The words
+  // under it are read and clicked with the link, so they are not covered. A control under it,
+  // or text of another card, still is: that one cannot be reached.
+  const ABS = new Set(['absolute']), PLACED = new Set(['relative', 'absolute', 'fixed', 'sticky']);
+  const CONTROL = 'a[href], button, input, select, textarea, summary, [role=button], [role=link]';
+  // The covering box stays inside the card's border box: one that spills over a neighbour is
+  // not the card's link. A pseudo-element has no rect, so its box is rebuilt from its used
+  // offsets and size, which are lengths for an absolute box.
+  const within = (card, l, t, w, h) => { const q = card.getBoundingClientRect(); return l >= q.left - 1 && t >= q.top - 1 && l + w <= q.right + 1 && t + h <= q.bottom + 1; };
+  const stretchedLink = (el, top) => {
+    const a = top.closest('a[href]');
+    if (!a || a.contains(el) || el.closest(CONTROL)) return false;
+    let card = null;
+    if (ABS.has(st(a).position)) {
+      card = a.parentElement && posAncestor(a.parentElement, PLACED);
+      const r = a.getBoundingClientRect();
+      if (card && !within(card, r.left, r.top, r.width, r.height)) card = null;
+    } else {
+      const c = posAncestor(a, PLACED);
+      const pad = c && c.getBoundingClientRect();
+      const fits = c && ['::before', '::after'].some((p) => {
+        const s = getComputedStyle(a, p);
+        if (s.content === 'none' || s.content === 'normal' || !ABS.has(s.position)) return false;
+        return within(c, pad.left + c.clientLeft + px(s.left), pad.top + c.clientTop + px(s.top), px(s.width), px(s.height));
+      });
+      if (fits) card = c;
+    }
+    if (!card || card === document.body || card === document.documentElement || !card.contains(el) || !card.contains(a)) return false;
+    const ids = `${a.getAttribute('aria-labelledby') || ''} ${a.getAttribute('aria-describedby') || ''}`.split(/\s+/).filter(Boolean);
+    return !!a.textContent.trim() || ids.some((id) => { const t = document.getElementById(id); return !!t && card.contains(t); });
+  };
   const visit = () => {
     const scrolled = window.scrollY > 0;
     for (const el of texts.keys()) {
@@ -245,6 +282,7 @@ async function atlasGates(arg) {
         const top = document.elementFromPoint(x, y);
         if (!top || el.contains(top) || top.contains(el)) return;
         if (scrolled && posAncestor(top, FIXSTICKY)) return; // a sticky bar over content while scrolling is by design
+        if (stretchedLink(el, top)) return;
         hits++; by = top; if (i === 0) centre = true;
       });
       if (centre || hits >= 2) { if (!covered.has(el)) covered.set(el, by); } else covered.delete(el);
@@ -502,14 +540,18 @@ async function atlasGates(arg) {
     const pick = (root) => [...root.children].filter((c) => !/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName) && c.getBoundingClientRect().height >= 80 && st(c).display !== 'none');
     let sections = main ? pick(main) : [];
     if (sections.length < 2) sections = pick(document.body).flatMap((c) => (c.tagName === 'MAIN' ? pick(c) : [c]));
+    // A section's ground is what it paints: its own fill, translucent or not, composited over
+    // every fill behind it, so a band of 6 percent white over black is a ground of its own.
     const groundKey = (el) => {
+      const layers = [];
       for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
         const s = st(n);
         if (s.backgroundImage && s.backgroundImage !== 'none') return 'image ' + (n === el ? short(s.backgroundImage, 60) : desc(n));
         const c = rgba(s.backgroundColor);
-        if (c.a > 0.5) return `rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)})`;
+        if (c.a > 0) { layers.push(c); if (c.a >= 0.999) break; }
       }
-      return 'canvas';
+      const g = compose(layers);
+      return `rgb(${Math.round(g.r)},${Math.round(g.g)},${Math.round(g.b)})`;
     };
 
     gate('same-ground-run', () => {

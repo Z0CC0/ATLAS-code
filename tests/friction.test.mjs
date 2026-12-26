@@ -90,16 +90,46 @@ test('no transcript, a missing one, an empty one: one line, never a throw', asyn
   assert.match(await friction.report(empty), /^session: 0 prompts, 0 tool calls, 0 failed \(0%\), 0 compactions$/)
 })
 
-test('atlas friction is recognised, and only as the whole message', () => {
-  const is = (p) => tracker.FRICTION_PATTERNS.some((re) => re.test(p))
-  assert.ok(is('atlas friction') && is('/atlas:atlas friction') && is('/atlas-code:atlas friction?'))
-  assert.ok(!is('atlas friction in this repo') && !is('what is atlas friction') && !is('/atlas-help friction'))
+test('the context command is recognised at the start of the message, and nowhere else', () => {
+  const is = (p) => tracker.CONTEXT_PATTERNS.some((re) => re.test(p))
+  assert.ok(is('atlas context') && is('atlas context what is this session costing') && is('atlas-context'))
+  assert.ok(is('/atlas-code:atlas-context') && is('/atlas-max:atlas-context should i compact') && is('/atlas-context'))
+  assert.ok(!is('what is atlas context') && !is('give me more context') && !is('atlas contextual') && !is('/atlas-max:atlas context'))
+  // The bare counts had a word of their own until 0.1.4: it is a word like any other now.
+  assert.ok(!is('atlas friction'))
 })
 
-test('the prompt hook prints the report of the session it runs in', () => {
+test('the prompt hook hands the counts of the session to the context command', () => {
   const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-friction-cfg-'))
-  const out = execFileSync(process.execPath, [path.join(ROOT, 'hooks', 'atlas-tracker.js')], { input: JSON.stringify({ prompt: 'atlas friction', cwd: DIR, session_id: 's', transcript_path: write(session()) }), env: { ...process.env, CLAUDE_CONFIG_DIR: sandbox }, encoding: 'utf8' })
-  const text = JSON.parse(out).hookSpecificOutput.additionalContext
-  assert.match(text, /Print exactly the lines below/)
+  const ask = (prompt) => execFileSync(process.execPath, [path.join(ROOT, 'hooks', 'atlas-tracker.js')], { input: JSON.stringify({ prompt, cwd: DIR, session_id: 's', transcript_path: write(session()) }), env: { ...process.env, CLAUDE_CONFIG_DIR: sandbox }, encoding: 'utf8' })
+  // Every dial off: the counts are the whole of what the hook says.
+  const text = JSON.parse(ask('atlas context')).hookSpecificOutput.additionalContext
+  assert.match(text, /^\[ATLAS\] Session counts for atlas-context/)
   assert.match(text, /session: 5 prompts, 4 tool calls/)
+  assert.doesNotMatch(text, /Print exactly the lines below/)
+  // A request that only mentions the word gets nothing, and the old word is no longer a command.
+  assert.equal(ask('give me more context on this'), '')
+  assert.equal(ask('atlas friction'), '')
+})
+
+test('with a dial on, the counts come after the reminder', () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-friction-cfg-'))
+  const run = (prompt) => execFileSync(process.execPath, [path.join(ROOT, 'hooks', 'atlas-tracker.js')], { input: JSON.stringify({ prompt, cwd: DIR, session_id: 's', transcript_path: write(session()) }), env: { ...process.env, CLAUDE_CONFIG_DIR: sandbox }, encoding: 'utf8' })
+  run('atlas low')
+  const text = JSON.parse(run('/atlas-max:atlas-context')).hookSpecificOutput.additionalContext
+  const at = text.indexOf('[ATLAS] Session counts')
+  assert.ok(at > 0, 'the reminder comes first')
+  assert.match(text.slice(at), /session: 5 prompts, 4 tool calls/)
+  run('atlas off')
+})
+
+test('a transcript is read in pieces: lines longer than a piece, characters split across pieces', async () => {
+  // One line of 9 MB crosses the 8 MB piece, with a two-byte character at every position a cut can fall on.
+  const big = 'è'.repeat(4.5 * 1024 * 1024)
+  const f = path.join(DIR, 'long.jsonl')
+  fs.writeFileSync(f, [user('first'), said(big), user('last'), said('ok')].map((r) => JSON.stringify(r)).join('\n') + '\n')
+  const got = friction.rows(f)
+  assert.equal(got.length, 4)
+  assert.equal(got[1].message.content[0].text, big)
+  assert.match(await friction.report(f), /^session: 2 prompts, 0 tool calls/)
 })

@@ -43,7 +43,9 @@ Each of these is fine once; a page full of them reads as made by nobody. Budgets
 - sample names every generator picks (Acme, Jane Doe, John Smith): 0; samples come from the
   product's domain.
 Over budget: rewrite until within. Over twice the budget plus one: the copy fails the pass.
-Check: counted on the page text with a search, the counts written in the report.
+Check: counted on the page text with a search, the counts written in the report. `lint.mjs`
+counts them in the language of `<html lang>`, English or Italian; for any other it prints
+`copy: not counted (language xx)`, and the counts are then made by reading, never left at 0.
 (The budgets and the fresh reader: leonxlnx/taste-skill, MIT; the em dash and "Not X. Y."
 counts: pbakaus/impeccable, Apache-2.0.)
 

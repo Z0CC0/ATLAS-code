@@ -59,6 +59,16 @@ view; a library only above that.
 Nothing blocks input while it moves. Layout does not jump when it ends.
 Server rendering: the first paint is the final state or an intentional initial one, the
 same on server and client; no flash from hidden to shown on hydration.
+A section pinned with `position: sticky` needs the window as its scroll container:
+`overflow-x: hidden` on `html` or `body` makes that element the container and the pinned
+section scrolls away, while `overflow-x: clip` cuts the same overflow and keeps the pin.
+Check: through its whole run the pinned element's `getBoundingClientRect().top` stays at
+its `top` value within 1 px.
+A value eased toward a target in script (a follower, a smoothed scroll, a counter) moves by
+a share that grows with the time since the last frame, `1 - Math.exp(-dt / tau)`, never by
+a fixed share per frame, which takes twice as long at 30 frames a second as at 60. Check:
+throttle the CPU four times; the value reaches its target in the same time within 10
+percent.
 
 ## More numbers, each with its source
 
@@ -91,6 +101,11 @@ the text of a long article, the legal lines of a footer. (The Motion skill Frame
 `prefers-reduced-motion: reduce` is honoured everywhere, in CSS and in script. Movement,
 scaling and parallax go; a short opacity change may stay, because the state change still
 has to be seen. Auto-playing motion stops. Tested by switching the setting on, not assumed.
+An animated GIF or WebP cannot be paused from the page. A loop of more than five seconds
+beside text is made a video (`muted`, `loop`, `playsinline`) with a visible pause control,
+and under reduced motion it stays on its poster, because 2.2.2 asks that what moves by
+itself that long can be paused, stopped or hidden. Check: no `img` in a section with text
+plays a loop over five seconds, and with the setting on every `video` is paused.
 
 ## With a library
 
@@ -101,4 +116,5 @@ imported, not retyped per component.
 ## Checking
 
 Watched at normal speed and at a slowed rate in the browser's animation tools. On a
-throttled CPU when the animation carries weight. Frame drops reported as seen, not guessed.
+throttled CPU when the animation carries weight. Frame drops reported as seen, not guessed;
+a frame rate taken in a window driven by automation proves nothing (`browser.md`).

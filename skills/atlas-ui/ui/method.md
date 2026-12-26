@@ -59,6 +59,10 @@ Chrome DevTools connection, no `playwright-cli`, and no Chrome or Edge for it to
 it is the first line of the report, before anything that was built, because every other
 line is unproven; code that compiles is not a checked interface. A page that holds a
 canvas, WebGL or Three.js also follows `3d.md`.
+A page whose asset paths start with `/` works on a server and opens unstyled as a file, and
+one with relative paths can break the other way. The `looked` line says which the site was
+checked as, `served at <address>` or `opened as a file`, because a pass in one says nothing
+of the other.
 
 Type check and the project's linter run as for any change.
 
@@ -66,12 +70,13 @@ Type check and the project's linter run as for any change.
 
 Before any judgement by eye, the numbers. `ui/gates.js` is run inside the page at every
 width of the loop (how, in `browser.md`), with `kind: 'persuade'` on a page that sells; it
-measures sideways overflow, text cut off or covered, targets, images without reserved
-space, headings, contrast from the resolved colours, line length and height, text sizes,
-the heading to body ratio, text against the edge of its box and of the screen, reveals
-that never fired, and on a persuading page the display size, the first-screen actions, the
-grounds of neighbouring sections, filled buttons per section and text width on a wide
-screen. Its PASS and FAIL lines go into the report as they are; what it says it could not
+measures sideways overflow, text cut off or covered (a card made one stretched link does
+not cover its own words), targets, images without reserved space, headings, contrast from
+the resolved colours (a translucent surface composited over what is behind it), line
+length and height, text sizes, the heading to body ratio, text against the edge of its box
+and of the screen, reveals that never fired, and on a persuading page the display size,
+the first-screen actions, the grounds of neighbouring sections, filled buttons per section
+and text width on a wide screen. Its PASS and FAIL lines go into the report as they are; what it says it could not
 measure goes into `not`. Beside it: the console on load, and `lint.mjs` on the source for
 what the page cannot show (copy budgets, the project's tallies, values outside the tokens).
 Each failing check is written down with its number and fixed before taste is discussed: a
@@ -103,6 +108,10 @@ against it. `fix` comes back as a list and is one of the two rounds above; `rebu
 back to `direction.md` and to the person. The verdict and its reasons go into the report as
 `review`. Check: the number of problems it named that the builder's own pass had missed.
 (Fresh eyes with ship, fix or rebuild: pbakaus/impeccable, Apache-2.0.)
+A builder that is itself a subagent may have no way to start another. Then the review is
+not done, and no pass of its own stands in for it: the report says `review  not reviewed:
+no subagent could be started`, and the last message tells the caller to run it with the
+request, the brief and the screenshots.
 
 ## Report
 
@@ -110,7 +119,7 @@ back to `direction.md` and to the person. The verdict and its reasons go into th
 built     src/components/EmptyState.tsx  uses Button, Stack; tokens only
 changed   src/pages/orders/index.tsx  empty and error states added; table holds at 320 px
 raw       1 value outside the scale: 18px gap in OrderRow (scale has 16 and 24)
-looked    1280 and 375 wide, light and dark: renders, no console errors; keyboard reaches all 6 controls
+looked    served at localhost:5173, 1280 and 375 wide, light and dark: renders, no console errors; keyboard reaches all 6 controls
 gates     375: PASS 14 of 14; 1280: FAIL 1, contrast 3.9:1 on the table footnote (limit 4.5), fixed, PASS
 states    loading, empty, server error, offline, long content: one png each, no jump on load
 review    fix: footnote grey too faint, empty state has no first action; both fixed in round 2

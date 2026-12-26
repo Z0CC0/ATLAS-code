@@ -76,6 +76,10 @@ rejected when it shows a blank area, a half-played entrance or the wrong section
 element hidden by its own animation looks missing and gets "fixed" into a regression.
 (Freezing before the capture: img2threejs, Apache-2.0; rejecting a blank capture:
 pbakaus/impeccable, Apache-2.0.)
+A window driven by automation, headless or in the background, may be throttled to a few
+frames a second whatever page it shows. A frame rate measured there says nothing about the
+page: smoothness is written `not measured` in the report unless it was measured in a
+visible window, and the report says which window that was.
 
 ## One look in WebKit
 

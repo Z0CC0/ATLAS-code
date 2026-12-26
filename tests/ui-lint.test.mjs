@@ -92,7 +92,7 @@ test('motion with reduced motion nowhere in the project is one finding for the p
 
 test('the report: one line per finding with the rule and where it is stated, and an honest clean run', () => {
   const text = report(lint(css('@media (prefers-reduced-motion: reduce) {}\n.a { transition: all .2s }')), 1)
-  assert.equal(text, 'ui lint: 1 file read, 1 finding\na.css:2  transition-all  transition: all .2s  → name the properties that change (polish.md)')
+  assert.equal(text, 'ui lint: 1 file read, 1 finding\na.css:2  transition-all  transition: all .2s  → name the properties that change (polish.md)\nlimits  sizes 6, families 2, radii 3, shadows 2 (taste.md defaults)')
   assert.match(report([], 3), /^ui lint: 3 files read, 0 findings\nnone of the checks a script can make; what needs eyes was not looked at$/)
   const many = Array.from({ length: 70 }, (_, i) => ({ file: 'a.css', line: i + 1, rule: 'vh-100', found: '100vh', fix: 'f', see: 'polish.md' }))
   assert.match(report(many, 1), /\(10 more, the same kinds; narrow the path\)$/)
@@ -171,7 +171,7 @@ test('glow, a hard offset shadow, a side stripe, a border with a shadow, a marqu
 
 test('project tallies: more sizes, faces, radii, shadows and accents than taste.md allows', () => {
   const sizes = css([12, 13, 14, 15, 16, 18, 20].map((n, i) => `.s${i} { font-size: ${n}px }`).join('\n'))
-  assert.match(only('too-many-sizes', sizes)[0].found, /^7 \(limit 6\)/)
+  assert.match(only('too-many-sizes', sizes)[0].found, /^7 \(limit 6, taste\.md default\)/)
   assert.equal(lint(sizes).find((f) => f.rule === 'too-many-sizes').file, 'project')
   assert.equal(only('too-many-sizes', css('.a { font-size: 12px } .b { font-size: 0.75rem } .c { font-size: 16px } :root { --text-primary: #111 }')).length, 0)
   assert.equal(only('too-many-families', css('.a { font-family: Inter, sans-serif } .b { font-family: "Playfair Display", serif } .c { font-family: Poppins }')).length, 1)
@@ -209,4 +209,55 @@ test('copy: tells counted per page against the budgets of copy.md', () => {
   assert.equal(only('copy-eyebrow', jsx('<p className="uppercase text-xs tracking-wide">a</p><p className="uppercase text-xs">b</p>')).length, 0)
   assert.match(only('copy-em-dash', page(`<p>${'word '.repeat(80)}— a — b — c</p>`))[0].found, /^3 em dashes in \d+ characters \(budget 0, fails the pass\)/)
   assert.equal(only('copy-em-dash', page(`<p>${'word '.repeat(110)}— a</p>`)).length, 0)
+})
+
+test('tallies: a scale the project declares sets the limit, and the output says which', () => {
+  const design = { path: 'DESIGN.md', text: '---\nname: House\nrounded:\n  sm: 4px\n  md: 8px\n  lg: 12px\n  xl: 20px\ntypography:\n  body:\n    fontFamily: "Söhne, sans-serif"\n    fontSize: 16px\n---\n# House\nborder-radius: 99px in prose is not a token\n' }
+  const four = css('.a{border-radius:4px}.b{border-radius:8px}.c{border-radius:12px}.d{border-radius:20px}')
+  assert.equal(only('too-many-radii', [design, ...four]).length, 0)
+  const five = only('too-many-radii', [design, ...css('.a{border-radius:4px}.b{border-radius:8px}.c{border-radius:12px}.d{border-radius:20px}.e{border-radius:6px}')])
+  assert.match(five[0].found, /^5 \(limit 4, declared in DESIGN\.md\)/)
+  assert.equal(five[0].see, 'house.md')
+  assert.equal(only('too-many-radii', four).length, 1, 'with nothing declared the default of 3 holds')
+  assert.match(report(lint([design, ...four]), 2), /\nlimits {2}sizes 1, families 1, radii 4 \(declared in DESIGN\.md\); shadows 2 \(taste\.md defaults\)$/)
+  const tokens = { path: 'tokens.json', text: JSON.stringify({ shadow: { $type: 'shadow', sm: { $value: '0 1px 2px #0001' }, md: { $value: '0 4px 8px #0002' }, lg: { $value: '0 12px 32px #0003' } } }) }
+  const threeShadows = css('.a{box-shadow:0 1px 2px #0001}.b{box-shadow:0 4px 8px #0002}.c{box-shadow:0 12px 32px #0003}')
+  assert.equal(only('too-many-shadows', [tokens, ...threeShadows]).length, 0)
+  assert.equal(only('too-many-shadows', threeShadows).length, 1)
+  const sheet = { path: 'styles/tokens.css', text: `:root { ${[12, 13, 14, 16, 18, 20, 24].map((n, i) => `--font-size-${i}: ${n}px;`).join(' ')} }` }
+  assert.equal(only('too-many-sizes', [sheet]).length, 0)
+  const page = css(':root { --radius-a: 4px; --radius-b: 6px } .c{border-radius:8px}.d{border-radius:12px}')
+  assert.match(only('too-many-radii', page)[0].found, /limit 3, taste\.md default/, 'custom properties in a page stylesheet declare no scale')
+})
+
+test('copy: Italian pages counted with Italian patterns, other languages said to be not counted', () => {
+  const it = (body) => [{ path: 'pagina.html', text: `<html lang="it-IT"><body>${body}</body>` }]
+  assert.equal(only('copy-contrast-frame', it('<p>Non è uno strumento, ma un partner.</p><p>Invece di indovinare, misura.</p><p>Anziché la posta, un registro.</p>')).length, 1)
+  assert.equal(only('copy-contrast-frame', it('<p>Invece di indovinare, misura.</p><p>Anziché la posta, un registro.</p>')).length, 0)
+  assert.equal(only('copy-negation-run', it('<p>Nessun costo. Niente contratti.</p><p>Zero attese. Nessun\'installazione.</p>')).length, 1)
+  assert.equal(only('copy-praise', it('<p>Lavora senza sforzo, con strumenti all\'avanguardia.</p>')).length, 1)
+  assert.equal(only('copy-praise', it('<p>Le ricevute finiscono in un solo registro, ordinate per lavoro.</p>')).length, 0)
+  assert.equal(only('copy-stock-line', it('<p>Unisciti a migliaia di artigiani.</p>')).length, 1)
+  assert.equal(only('copy-sample-name', it('<p>Mario Rossi, titolare di Acme S.p.A.</p>')).length, 1)
+  assert.equal(only('copy-vague-label', it('<a href="/x">Scopri di più</a>')).length, 1)
+  assert.equal(only('copy-vague-label', it('<a href="/x">Vedi i prezzi</a><button>Apri un registro</button>')).length, 0)
+  assert.equal(only('copy-praise', it('<p>A seamless way to work.</p>')).length, 0, 'English patterns are not run on an Italian page')
+  // A component with no document of its own takes the language of the project's page.
+  assert.equal(only('copy-vague-label', [{ path: 'index.html', text: '<html lang="it"><p>x</p>' }, { path: 'Hero.tsx', text: '<button>Inizia ora</button>' }]).length, 1)
+  const de = lint([{ path: 'seite.html', text: '<html lang="de"><body><p>Ein seamless Weg. Nicht nur ein Werkzeug, but more.</p><a href="/x">Learn more</a></body>' }])
+  assert.deepEqual(de.filter((f) => /^copy-/.test(f.rule)), [])
+  assert.deepEqual(de.notes.map((n) => n.note), ['copy: not counted (language de)'])
+  assert.match(report(de, 1), /\nseite\.html {2}copy: not counted \(language de\)\n/)
+  assert.equal(only('copy-em-dash', [{ path: 'seite.html', text: `<html lang="de"><p>${'Wort '.repeat(80)}— a — b — c</p>` }]).length, 1, 'punctuation is counted in any language')
+})
+
+test('run on a folder: a DESIGN.md is read for its scale and nothing else', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-ui-lint-'))
+  fs.writeFileSync(path.join(dir, 'DESIGN.md'), '---\nradius:\n  - sm: 4px\n  - md: 8px\n  - lg: 12px\n  - xl: 20px\n---\nNever transition: all.\n')
+  fs.writeFileSync(path.join(dir, 'a.css'), '.a{border-radius:4px}.b{border-radius:8px}.c{border-radius:12px}.d{border-radius:20px}')
+  const r = spawnSync(process.execPath, [tool, dir], { encoding: 'utf8', cwd: dir })
+  assert.match(r.stdout, /^ui lint: 2 files read, 0 findings\n/)
+  assert.match(r.stdout, /radii 4 \(declared in DESIGN\.md\)/)
+  const j = JSON.parse(spawnSync(process.execPath, [tool, dir, '--json'], { encoding: 'utf8', cwd: dir }).stdout)
+  assert.deepEqual(j.limits.radii, { limit: 4, source: 'DESIGN.md' })
 })

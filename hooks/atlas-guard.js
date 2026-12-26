@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// atlas-guard — one hook file for PreToolUse and Stop. Every switch is off
+// atlas-guard — one hook file for PreToolUse. Every switch is off
 // unless a config file turns it on, and each works without the others.
 //
 //   guard   PreToolUse. A shell command that destroys or publishes: recursive
@@ -11,9 +11,6 @@
 //           back once, with the facts to look up before trying again: who
 //           depends on the file, or who will call a new one. Asking a model
 //           "are you sure" changes nothing; making it run the search does.
-//   finish  Stop. Reads the end of the last answer for phrases that mean the
-//           work is not as done as it sounds, and checks free disk space. It
-//           warns the user; it never blocks and never sends the model back.
 //
 // Config: the nearest `.atlas.json` at or above the working directory, else
 // `atlas.json` in the Claude config folder (CLAUDE_CONFIG_DIR, or ~/.claude). A switch
@@ -21,7 +18,7 @@
 //
 //   { "guard": true }
 //   { "guard": true, "freeze": "src/api" }
-//   { "gate": true, "finish": true, "diskWarnGb": 5 }
+//   { "gate": true }
 //
 // When this moves into the plugin it should read its settings through
 // atlas-config.js instead of parsing the files itself.
@@ -81,7 +78,7 @@ function loadConfig(cwd) {
     const found = readJson(path.join(dir, '.atlas.json'));
     if (found) {
       const config = { ...found };
-      for (const k of ['guard', 'gate', 'finish']) if (user[k] === true) config[k] = true;
+      for (const k of ['guard', 'gate']) if (user[k] === true) config[k] = true;
       if (typeof user.freeze === 'string' && user.freeze) config.freeze = path.resolve(here, user.freeze);
       return { config, dir };
     }
@@ -172,83 +169,10 @@ function gate(input) {
     'Then repeat the write.';
 }
 
-// --- finish -----------------------------------------------------------------
-
-// Phrases in an answer that say the work is less done than it sounds. English
-// only: an answer written in another language is not checked.
-const UNFINISHED = [
-  { re: /\bskip(?:ped|ping)?\s+(?:the\s+)?(?:tests?|checks?|lint(?:er|ing)?|type ?check)/i, what: 'tests or checks skipped' },
-  { re: /\b(?:tests?|checks?|build|lint)\s+(?:(?:is|are|was|were)\s+)?(?:still\s+)?failing\b/i, what: 'something still failing' },
-  { re: /\bpre-?existing\s+(?:bug|failure|error|issue|problem)s?\b/i, what: 'a failure set aside as pre-existing' },
-  { re: /\b(?:left|leaving|leave)\s+(?:it\s+|this\s+|that\s+)?(?:as\s+)?(?:a\s+)?TODO\b/i, what: 'work left as a TODO' },
-  { re: /\bshould\s+(?:now\s+)?(?:work|pass|be\s+fixed)\b/i, what: '"should work", which is not "was run"' },
-  { re: /\b(?:did\s+not|didn't|could\s+not|couldn't|was\s+unable\s+to|haven't|have\s+not)\s+(?:run|verify|verified|test|tested|check|checked)\b/i, what: 'something not run or not verified' },
-];
-
-function matchUnfinished(text) {
-  if (typeof text !== 'string') return [];
-  return UNFINISHED.filter((u) => u.re.test(text)).map((u) => u.what);
-}
-
-// Text of the last assistant message, read from the tail of the transcript so a
-// long session costs the same as a short one.
-function lastAnswer(transcriptPath) {
-  let tail;
-  try {
-    const size = fs.statSync(transcriptPath).size;
-    const want = Math.min(size, 256 * 1024);
-    const buf = Buffer.alloc(want);
-    const fd = fs.openSync(transcriptPath, 'r');
-    try { fs.readSync(fd, buf, 0, want, size - want); } finally { fs.closeSync(fd); }
-    tail = buf.toString('utf8');
-  } catch {
-    return '';
-  }
-  const lines = tail.split('\n');
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    let rec;
-    try { rec = JSON.parse(lines[i]); } catch { continue; }
-    if (!rec || rec.type !== 'assistant' || !rec.message) continue;
-    const content = rec.message.content;
-    const text = Array.isArray(content)
-      ? content.filter((c) => c && c.type === 'text').map((c) => c.text).join('\n')
-      : (typeof content === 'string' ? content : '');
-    if (text.trim()) return text;
-  }
-  return '';
-}
-
-function freeGb(dir) {
-  try {
-    const s = fs.statfsSync(dir);
-    return (Number(s.bavail) * Number(s.bsize)) / 1e9;
-  } catch {
-    return null;
-  }
-}
-
-function finish(input) {
-  const { config, dir } = loadConfig(input.cwd);
-  if (config.finish !== true || input.stop_hook_active) return null;
-
-  const notes = [];
-  const found = matchUnfinished(lastAnswer(input.transcript_path));
-  if (found.length) notes.push(`the last answer mentions ${found.join('; ')}`);
-
-  const limit = typeof config.diskWarnGb === 'number' ? config.diskWarnGb : 5;
-  const free = freeGb(dir);
-  if (free !== null && free < limit) notes.push(`${free.toFixed(1)} GB free on this disk`);
-
-  return notes.length ? `ATLAS finish check: ${notes.join('. ')}. Worth a look before treating the work as done.` : null;
-}
-
 // --- entry ------------------------------------------------------------------
 
 function respond(input) {
-  if (input.hook_event_name === 'Stop') {
-    const warning = finish(input);
-    return warning ? { systemMessage: warning } : null;
-  }
+  if (input.hook_event_name && input.hook_event_name !== 'PreToolUse') return null;
   const ask = decide(input);
   if (ask) {
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: ask } };
@@ -279,5 +203,5 @@ function main() {
 if (require.main === module && !/(?:^|[,\s])(?:all|guard)(?:[,\s]|$)/i.test(process.env.ATLAS_SKIP_HOOKS || '')) main();
 
 module.exports = {
-  RULES, UNFINISHED, matchCommand, matchUnfinished, isInside, decide, gate, finish, lastAnswer, gatePath, loadConfig,
+  RULES, matchCommand, isInside, decide, gate, gatePath, loadConfig,
 };

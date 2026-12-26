@@ -4,7 +4,8 @@
 // found, and the file of this skill that states the rule. Beside the per-file patterns: the
 // tells of a generated page, the copy counted against the budgets of copy.md per page, and
 // project tallies that turn the numbers of taste.md (sizes, faces, radii, shadows, accents,
-// the space scale) into findings. What the rendered page shows is gates.js's job.
+// the space scale) into findings, against the project's own scale where a DESIGN.md, a
+// tokens.json or a tokens stylesheet declares one. What the rendered page shows is gates.js's job.
 //
 //   node lint.mjs <file or folder> [...more] [--json]
 //
@@ -147,23 +148,77 @@ const saturated = (c) => { const x = hsl(c); return !!x && x.s >= 0.3 && x.l >= 
 // often it is used; custom properties of a scale count as its values.
 const TALLY = { sizes: 6, families: 2, radii: 3, shadows: 2, accents: 1 };
 const SPACE = new Set([0, 1, 2, 4, 8, 12, 16, 24, 32, 48, 64]);
-const toPx = (v) => { const m = /^(-?[\d.]+)(px|rem)$/.exec(v.trim()); return m ? Math.abs(Number(m[1])) * (m[2] === 'rem' ? 16 : 1) : null; };
+const toPx = (v) => { const m = /^(-?[\d.]+)(px|rem)$/.exec(String(v).trim()); return m ? Math.abs(Number(m[1])) * (m[2] === 'rem' ? 16 : 1) : null; };
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'inherit', 'initial', 'unset', '-apple-system', 'blinkmacsystemfont', 'apple color emoji', 'segoe ui emoji', 'segoe ui symbol', 'noto color emoji']);
+const firstFamily = (list) => String(list).split(',').map((x) => x.trim().replace(/^["']|["']$/g, '').toLowerCase()).find((x) => x && !GENERIC.has(x) && !x.startsWith('var('));
+const sizeKey = (v) => { v = String(v).trim(); return toPx(v) ?? (/^clamp\(/.test(v) ? v.replace(/\s+/g, '') : null); };
+const radiusKey = (v) => { v = String(v).trim(); return /^(?:0(?:px)?|50%|100%|9{3,}px|inherit|var\(.*)$/.test(v) ? null : toPx(v) ?? v; };
+const shadowKey = (v) => { v = String(v).trim().replace(/\s+/g, ' '); return /^(?:none|inherit|var\(|inset|0 0 0 )/.test(v) ? null : v; };
 
-function tallies(files) {
+// The scale a project declares for itself: a DESIGN.md frontmatter, a tokens.json, or custom
+// properties of a kind in a tokens stylesheet. A kind it declares takes its limit from the count
+// of its values, because the house file wins over taste.md (house.md); a kind it does not
+// declare keeps the default.
+export const SCALE_FILE = /(?:^|[\\/])(?:design\.md|tokens(?:\.[\w-]+)?\.json|[\w-]+\.tokens\.json)$/i;
+function declared(files) {
+  const kinds = { sizes: new Set(), families: new Set(), radii: new Set(), shadows: new Set() }, from = { sizes: new Set(), families: new Set(), radii: new Set(), shadows: new Set() };
+  // One token by the path of names that leads to it, as DESIGN.md and tokens.json both nest them.
+  const put = (file, path, value) => {
+    const p = path.join('.').toLowerCase(), last = path[path.length - 1].toLowerCase();
+    const k = /radi|round|corner/.test(p) ? 'radii' : /shadow|elevation/.test(p) ? 'shadows'
+      : /^font-?famil|^family$/.test(last) || /font-?famil|(?:^|\.)fonts(?:\.|$)/.test(p) ? 'families'
+      : /^font-?size$|^size$/.test(last) || /font-?sizes|type-?scale/.test(p) ? 'sizes' : null;
+    if (!k) return;
+    const v = typeof value === 'object' ? JSON.stringify(value) : String(value).replace(/^["']|["']$/g, '');
+    const key = k === 'radii' ? radiusKey(v) : k === 'shadows' ? (/\d/.test(v) ? shadowKey(v) : null) : k === 'families' ? firstFamily(v) : sizeKey(v);
+    if (key != null) { kinds[k].add(key); from[k].add(file); }
+  };
+  for (const f of files) {
+    const name = f.path.split(/[\\/]/).pop();
+    if (/\.json$/i.test(name)) {
+      let data; try { data = JSON.parse(f.text); } catch { continue; }
+      const walk = (o, path) => {
+        if (o && typeof o === 'object' && ('$value' in o || 'value' in o)) return put(name, path, o.$value ?? o.value);
+        if (o && typeof o === 'object') { for (const [k, v] of Object.entries(o)) if (!k.startsWith('$')) walk(v, [...path, k]); return; }
+        if (path.length) put(name, path, o);
+      };
+      walk(data, []);
+    } else if (/\.md$/i.test(name)) {
+      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(f.text); if (!fm) continue;
+      const stack = [];
+      for (const line of fm[1].split(/\r?\n/)) {
+        const m = /^(\s*)(?:-\s+)?["']?([\w.-]+)["']?\s*:\s*(.*)$/.exec(line); if (!m) continue;
+        while (stack.length && stack[stack.length - 1].indent >= m[1].length) stack.pop();
+        stack.push({ indent: m[1].length, key: m[2] });
+        if (m[3].trim() && !m[3].trim().startsWith('#')) put(name, stack.map((s) => s.key), m[3].replace(/\s+#.*$/, '').trim());
+      }
+    } else if (/token|theme|variables|vars/i.test(name)) {
+      // Only a stylesheet kept for tokens declares a scale: one `--radius` in a page's CSS is
+      // a value, not a decision about how many there may be.
+      for (const m of f.text.matchAll(/--(radius[\w-]*|rounded[\w-]*|shadow[\w-]*|elevation[\w-]*|font-size[\w-]*|fs[\w-]*|text[\w-]*|type[\w-]*|font-(?:family|sans|serif|mono|display|body|heading|text|base)[\w-]*)\s*:\s*([^;}"\n]+)/g)) {
+        const n = m[1], v = m[2].trim();
+        const k = /^(?:radius|rounded)/.test(n) ? 'radii' : /^(?:shadow|elevation)/.test(n) ? 'shadows' : /^font-(?:family|sans|serif|mono|display|body|heading|text|base)/.test(n) ? 'families' : 'sizes';
+        const key = k === 'radii' ? radiusKey(v) : k === 'shadows' ? shadowKey(v) : k === 'families' ? firstFamily(v) : sizeKey(v);
+        if (key != null) { kinds[k].add(key); from[k].add(name); }
+      }
+    }
+  }
+  const limits = {};
+  for (const k of Object.keys(kinds)) limits[k] = kinds[k].size ? { limit: kinds[k].size, source: [...from[k]].join(', ') } : { limit: TALLY[k], source: 'taste.md default' };
+  return limits;
+}
+
+function tallies(files, limits = declared(files)) {
   const sizes = new Map(), families = new Map(), radii = new Map(), shadows = new Map(), stray = new Map(), hues = [];
   const add = (map, v) => map.set(v, (map.get(v) || 0) + 1);
   for (const f of files) {
     const t = f.text;
     // A length or a clamp() is a size; `--text-primary: #111` is a colour and is not.
-    for (const m of t.matchAll(/(?:\bfont-size|--(?:font-size|fs|text|type)[\w-]*)\s*:\s*([^;}"'\n]+)/g)) { const v = m[1].trim(); if (toPx(v) != null) add(sizes, toPx(v)); else if (/^clamp\(/.test(v)) add(sizes, v.replace(/\s+/g, '')); }
+    for (const m of t.matchAll(/(?:\bfont-size|--(?:font-size|fs|text|type)[\w-]*)\s*:\s*([^;}"'\n]+)/g)) { const k = sizeKey(m[1]); if (k != null) add(sizes, k); }
     for (const m of t.matchAll(/(?<![\w-])text-\[(\d+(?:\.\d+)?(?:px|rem))\]/g)) add(sizes, toPx(m[1]));
-    for (const m of t.matchAll(/\bfont-family\s*:\s*([^;}\n]+)/g)) {
-      const first = m[1].split(',').map((x) => x.trim().replace(/^["']|["']$/g, '').toLowerCase()).find((x) => x && !GENERIC.has(x) && !x.startsWith('var('));
-      if (first) add(families, first);
-    }
-    for (const m of t.matchAll(/(?:\bborder-radius|--radius[\w-]*)\s*:\s*([^;}"'\n]+)/g)) { const v = m[1].trim(); if (!/^(?:0(?:px)?|50%|100%|9{3,}px|inherit|var\(.*)$/.test(v)) add(radii, toPx(v) ?? v); }
-    for (const m of t.matchAll(/(?:\bbox-shadow|--shadow[\w-]*)\s*:\s*([^;}\n]+)/g)) { const v = m[1].trim().replace(/\s+/g, ' '); if (!/^(?:none|inherit|var\(|inset|0 0 0 )/.test(v)) add(shadows, v); }
+    for (const m of t.matchAll(/\bfont-family\s*:\s*([^;}\n]+)/g)) { const first = firstFamily(m[1]); if (first) add(families, first); }
+    for (const m of t.matchAll(/(?:\bborder-radius|--radius[\w-]*)\s*:\s*([^;}"'\n]+)/g)) { const k = radiusKey(m[1]); if (k != null) add(radii, k); }
+    for (const m of t.matchAll(/(?:\bbox-shadow|--shadow[\w-]*)\s*:\s*([^;}\n]+)/g)) { const k = shadowKey(m[1]); if (k != null) add(shadows, k); }
     for (const m of t.matchAll(/\b(?:margin|padding|gap|row-gap|column-gap)(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?\s*:\s*([^;}"'\n]+)/g))
       for (const part of m[1].trim().split(/\s+/)) { const n = toPx(part); if (n != null && !SPACE.has(n) && !(n > 64 && n % 8 === 0)) add(stray, n); }
     for (const m of t.matchAll(/(?<![\w-])(?:p|m|gap|px|py|pt|pb|pl|pr|mx|my|mt|mb|ml|mr)-\[(\d+(?:\.\d+)?(?:px|rem))\]/g)) { const n = toPx(m[1]); if (!SPACE.has(n) && !(n > 64 && n % 8 === 0)) add(stray, n); }
@@ -179,11 +234,17 @@ function tallies(files) {
 
   const out = [];
   const list = (map) => [...map].sort((a, b) => b[1] - a[1]).map(([v, n]) => `${typeof v === 'number' ? v + 'px' : v} ×${n}`).join(', ');
-  const over = (id, map, limit, fix) => { if (map.size > limit) out.push({ rule: id, found: `${map.size} (limit ${limit}): ${list(map)}`.slice(0, 200), fix, see: 'taste.md' }); };
-  over('too-many-sizes', sizes, TALLY.sizes, 'one type scale: fold the near ones into its steps');
-  over('too-many-families', families, TALLY.families, 'one face for text, at most one more for display or code');
-  over('too-many-radii', radii, TALLY.radii, 'one radius for controls, one larger for cards and dialogs');
-  over('too-many-shadows', shadows, TALLY.shadows, 'two levels of elevation, resting and raised');
+  // The limit says where it came from, so a pass or a fail against the project's own scale is
+  // not read as one against taste.md.
+  const over = (id, map, l, fix) => {
+    if (map.size <= l.limit) return;
+    const own = l.source !== 'taste.md default';
+    out.push({ rule: id, found: `${map.size} (limit ${l.limit}, ${own ? `declared in ${l.source}` : l.source}): ${list(map)}`.slice(0, 200), fix: own ? 'values outside the declared scale: map each to a token of it' : fix, see: own ? 'house.md' : 'taste.md' });
+  };
+  over('too-many-sizes', sizes, limits.sizes, 'one type scale: fold the near ones into its steps');
+  over('too-many-families', families, limits.families, 'one face for text, at most one more for display or code');
+  over('too-many-radii', radii, limits.radii, 'one radius for controls, one larger for cards and dialogs');
+  over('too-many-shadows', shadows, limits.shadows, 'two levels of elevation, resting and raised');
   if (accents.length > TALLY.accents) out.push({ rule: 'too-many-accents', found: `${accents.length} hues besides red, amber and green: ${accents.join(', ')}`, fix: 'one accent for what can be acted on; a brand that is red, amber or green is not seen here', see: 'taste.md' });
   if (stray.size) out.push({ rule: 'space-off-scale', found: `${[...stray.values()].reduce((a, b) => a + b, 0)} values: ${list(stray)}`.slice(0, 200), fix: 'the space scale 4 8 12 16 24 32 48 64, then steps of 8', see: 'taste.md' });
   return out.map((f) => ({ file: 'project', line: 0, ...f }));
@@ -191,33 +252,57 @@ function tallies(files) {
 
 // The tells of generated copy, counted on the visible text of one page against copy.md's
 // budgets. Over budget is a finding; over twice the budget plus one, the copy fails.
+// The word patterns exist per language, English and Italian; a page in another language gets
+// a note that its copy was not counted, because zeros there would read as a pass. Headings of
+// two fragments, em dashes and eyebrows are punctuation and markup, counted in any language.
+// The Italian ones bound a word by any letter (`\p{L}`), since `\b` ends a word at an accent.
 const COPY = [
   { id: 'copy-two-fragments', budget: 1, what: 'headings of two short fragments', heads: true, re: /^[^.!?]{1,30}\.\s+[^.!?]{1,30}\.$/ },
-  { id: 'copy-contrast-frame', budget: 2, what: 'contrast frames', re: /\b[Nn]ot\s+(?:just\s+)?[\w'-]+(?:\s+[\w'-]+){0,3},?\s+(?:but|it's|it is)\b|\b[Rr]ather than\b|\b[Ii]nstead of\b|\bNot\s+[\w'-]+(?:\s+[\w'-]+){0,3}\.\s+[A-Z][\w'-]*(?:\s+[\w'-]+){0,4}\./g },
-  { id: 'copy-negation-run', budget: 1, what: 'runs of negation', re: /\bNo\s+[\w'-]+\.\s+No\s+[\w'-]+\./g },
-  { id: 'copy-praise', budget: 0, what: 'words of praise about ourselves', re: /\b(?:seamless(?:ly)?|effortless(?:ly)?|unlock|elevate|supercharge|revolutioni[sz]e|game[- ]chang\w*|cutting[- ]edge|world[- ]class|best[- ]in[- ]class|next[- ]level)\b/gi },
-  { id: 'copy-stock-line', budget: 0, what: 'stock lines', re: /\b(?:built for teams|loved by (?:developers|teams|thousands)|join thousands|trusted by (?:thousands|millions|teams)|the platform (?:you|your team) deserves?)\b/gi },
-  { id: 'copy-sample-name', budget: 0, what: 'sample names every generator picks', re: /\b(?:Acme(?: Corp| Inc)?|Jane Doe|John Doe|John Smith|Lorem ipsum)\b/g },
-  { id: 'copy-vague-label', budget: 0, what: 'labels that do not say what happens', labels: true, re: /^(?:get started|learn more|submit|click here|ok|yes|read more)$/i },
+  { id: 'copy-contrast-frame', budget: 2, what: 'contrast frames', re: {
+    en: /\b[Nn]ot\s+(?:just\s+)?[\w'-]+(?:\s+[\w'-]+){0,3},?\s+(?:but|it's|it is)\b|\b[Rr]ather than\b|\b[Ii]nstead of\b|\bNot\s+[\w'-]+(?:\s+[\w'-]+){0,3}\.\s+[A-Z][\w'-]*(?:\s+[\w'-]+){0,4}\./g,
+    it: /(?<!\p{L})[Nn]on\s+(?:(?:solo|soltanto|è)\s+)?[\p{L}'’-]+(?:\s+[\p{L}'’-]+){0,3},?\s+(?:ma|bensì|è)(?!\p{L})|(?<!\p{L})(?:[Ii]nvece di|[Aa]nziché|[Pp]iuttosto che)(?!\p{L})|(?<!\p{L})Non\s+[\p{L}'’-]+(?:\s+[\p{L}'’-]+){0,3}\.\s+\p{Lu}[\p{L}'’-]*(?:\s+[\p{L}'’-]+){0,4}\./gu } },
+  { id: 'copy-negation-run', budget: 1, what: 'runs of negation', re: {
+    en: /\bNo\s+[\w'-]+\.\s+No\s+[\w'-]+\./g,
+    it: /(?<!\p{L})(?:Nessun[oa]?\s+|Nessun['’]|Niente\s+|Zero\s+|Senza\s+)[\p{L}'’-]+\.\s+(?:Nessun[oa]?\s+|Nessun['’]|Niente\s+|Zero\s+|Senza\s+)[\p{L}'’-]+\./gu } },
+  { id: 'copy-praise', budget: 0, what: 'words of praise about ourselves', re: {
+    en: /\b(?:seamless(?:ly)?|effortless(?:ly)?|unlock|elevate|supercharge|revolutioni[sz]e|game[- ]chang\w*|cutting[- ]edge|world[- ]class|best[- ]in[- ]class|next[- ]level)\b/gi,
+    it: /(?<!\p{L})(?:senza (?:interruzioni|sforzo|soluzione di continuità)|sblocca(?:re)?|eleva(?:re)?|rivoluziona(?:re|rio|ria|ri|rie)?|cambia le regole del gioco|all['’]avanguardia|di (?:classe|livello) mondiale|(?:il|la) miglior[ea]? della categoria|di nuova generazione)(?!\p{L})/giu } },
+  { id: 'copy-stock-line', budget: 0, what: 'stock lines', re: {
+    en: /\b(?:built for teams|loved by (?:developers|teams|thousands)|join thousands|trusted by (?:thousands|millions|teams)|the platform (?:you|your team) deserves?)\b/gi,
+    it: /(?<!\p{L})(?:pensat[oa] per i team|amat[oa] da (?:sviluppatori|team|migliaia)|unisciti a migliaia|scelt[oa] da (?:migliaia|milioni|team)|la piattaforma che (?:meriti|il tuo team merita))(?!\p{L})/giu } },
+  { id: 'copy-sample-name', budget: 0, what: 'sample names every generator picks', re: {
+    en: /\b(?:Acme(?: Corp| Inc)?|Jane Doe|John Doe|John Smith|Lorem ipsum)\b/g,
+    it: /\b(?:Acme(?: Corp| Inc| S\.?p\.?A\.?| S\.?r\.?l\.?)?|Mario Rossi|Paolo Bianchi|Jane Doe|John Doe|Lorem ipsum)\b/g } },
+  { id: 'copy-vague-label', budget: 0, what: 'labels that do not say what happens', labels: true, re: {
+    en: /^(?:get started|learn more|submit|click here|ok|yes|read more)$/i,
+    it: /^(?:inizia(?: ora| subito)?|comincia|scopri(?: di più)?|per saperne di più|maggiori informazioni|invia|clicca qui|ok|sì|leggi (?:di più|tutto))$/iu } },
 ];
+const COUNTED = new Set(['en', 'it']);
+// The language of a page: its `<html lang>`, else the one of the project, else English, which
+// is what a component with no document of its own was counted in before.
+const langOf = (text) => { const m = /<html\b[^>]*\blang\s*=\s*["']?([A-Za-z]{2,3})/i.exec(text); return m ? m[1].toLowerCase() : null; };
 
-function copyFindings(path, text) {
+function copyFindings(path, text, fallback = 'en') {
+  const lang = langOf(text) || fallback;
   const body = text.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, (m) => m.replace(/[^\n]/g, ' '));
-  const pieces = [...body.matchAll(/>([^<>{}]+)</g)].map((m) => ({ index: m.index + 1, text: m[1].replace(/\s+/g, ' ').trim() })).filter((p) => /[a-z]/i.test(p.text));
+  const pieces = [...body.matchAll(/>([^<>{}]+)</g)].map((m) => ({ index: m.index + 1, text: m[1].replace(/\s+/g, ' ').trim() })).filter((p) => /\p{L}/u.test(p.text));
   const chars = pieces.reduce((n, p) => n + p.text.length, 0);
   if (!pieces.length) return [];
   const heads = [...body.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi)].map((m) => ({ index: m.index, text: m[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim() }));
   const labels = [...body.matchAll(/<(?:button|a)\b[^>]*>([\s\S]*?)<\/(?:button|a)>/gi)].map((m) => ({ index: m.index, text: m[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim() }));
   const out = [];
+  if (!COUNTED.has(lang)) out.push({ file: path, line: 0, note: `copy: not counted (language ${lang})` });
   const judge = (id, what, budget, hits) => {
     if (hits.length <= budget) return;
     const fails = hits.length > budget * 2 + 1;
     out.push({ file: path, line: lineOf(text, hits[budget].index), rule: id, found: `${hits.length} ${what} (budget ${budget}${fails ? ', fails the pass' : ''}): ${show(hits.slice(0, 3).map((h) => `"${h.text}"`).join(' '))}`, fix: 'rewrite from the fact sheet until within the budget', see: 'copy.md' });
   };
   for (const c of COPY) {
-    if (c.heads) judge(c.id, c.what, c.budget, heads.filter((h) => c.re.test(h.text)));
-    else if (c.labels) judge(c.id, c.what, c.budget, labels.filter((l) => c.re.test(l.text)));
-    else judge(c.id, c.what, c.budget, pieces.flatMap((p) => [...p.text.matchAll(c.re)].map((m) => ({ index: p.index, text: m[0] }))));
+    const re = c.re instanceof RegExp ? c.re : c.re[lang];
+    if (!re) continue;
+    if (c.heads) judge(c.id, c.what, c.budget, heads.filter((h) => re.test(h.text)));
+    else if (c.labels) judge(c.id, c.what, c.budget, labels.filter((l) => re.test(l.text)));
+    else judge(c.id, c.what, c.budget, pieces.flatMap((p) => [...p.text.matchAll(re)].map((m) => ({ index: p.index, text: m[0] }))));
   }
   const dashes = pieces.flatMap((p) => [...p.text.matchAll(/—/g)].map(() => ({ index: p.index, text: '—' })));
   judge('copy-em-dash', `em dashes in ${chars} characters`, Math.floor(chars / 500), dashes);
@@ -240,15 +325,19 @@ function uncomment(text) {
   return text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, ' ')).replace(/^\s*\/\/.*$/gm, (c) => ' '.repeat(c.length));
 }
 
-/** Findings for a list of `{ path, text }`; the project-level one comes last. */
+/** Findings for a list of `{ path, text }`; the project-level one comes last. The array also
+ * carries `notes` (what was not counted) and `limits` (each tally's limit and its source). */
 export function lint(files) {
-  const findings = [], read = [];
+  const findings = [], read = [], notes = [], scale = [];
   let animated = 0, reduced = false;
+  const lang = files.map((f) => MARKUP.has(extname(f.path).toLowerCase()) && langOf(f.text)).find(Boolean) || 'en';
   for (const f of files) {
+    // A DESIGN.md or a tokens.json declares the scale; it is read for that and nothing else.
+    if (SCALE_FILE.test(f.path)) { scale.push(f); continue; }
     const ext = extname(f.path).toLowerCase();
     const text = uncomment(f.text);
     read.push({ path: f.path, text });
-    if (MARKUP.has(ext)) findings.push(...copyFindings(f.path, text));
+    if (MARKUP.has(ext)) for (const x of copyFindings(f.path, text, lang)) (x.note ? notes : findings).push(x);
     if (/prefers-reduced-motion|useReducedMotion|motion-reduce:|motion-safe:/.test(text)) reduced = true;
     animated += (text.match(/\b(?:transition|animation)\s*:|@keyframes\b|(?<![\w-])animate-[a-z]/g) || []).length;
     for (const rule of RULES) {
@@ -263,23 +352,31 @@ export function lint(files) {
     }
   }
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-  findings.push(...tallies(read));
+  const limits = declared([...scale, ...read]);
+  findings.push(...tallies(read, limits));
   if (animated && !reduced) findings.push({ file: 'project', line: 0, rule: 'no-reduced-motion', found: `${animated} animated declarations, prefers-reduced-motion nowhere`, fix: 'honour reduced motion everywhere, in CSS and in script', see: 'motion.md' });
-  return findings;
+  return Object.assign(findings, { notes, limits });
 }
 
 export function report(findings, count, limit = 60) {
   const head = `ui lint: ${count} file${count === 1 ? '' : 's'} read, ${findings.length} finding${findings.length === 1 ? '' : 's'}`;
-  if (!findings.length) return `${head}\nnone of the checks a script can make; what needs eyes was not looked at`;
+  // What was not counted, and the limits the tallies were held to, so a quiet run says why.
+  const tail = (findings.notes || []).map((n) => `${n.file}  ${n.note}`);
+  if (findings.limits) {
+    const by = new Map();
+    for (const [k, l] of Object.entries(findings.limits)) { const s = l.source === 'taste.md default' ? 'taste.md defaults' : `declared in ${l.source}`; by.set(s, [...(by.get(s) || []), `${k} ${l.limit}`]); }
+    tail.push(`limits  ${[...by].map(([s, ks]) => `${ks.join(', ')} (${s})`).join('; ')}`);
+  }
+  if (!findings.length) return [`${head}\nnone of the checks a script can make; what needs eyes was not looked at`, ...tail].join('\n');
   const lines = findings.slice(0, limit).map((f) => `${f.line ? `${f.file}:${f.line}` : f.file}  ${f.rule}  ${f.found}  → ${f.fix} (${f.see})`);
   if (findings.length > limit) lines.push(`(${findings.length - limit} more, the same kinds; narrow the path)`);
-  return [head, ...lines].join('\n');
+  return [head, ...lines, ...tail].join('\n');
 }
 
 function walk(path, out) {
   const s = statSync(path);
   if (s.isDirectory()) { for (const n of readdirSync(path)) if (!SKIP.has(n)) walk(join(path, n), out); return; }
-  if (EXT.has(extname(path).toLowerCase()) && s.size <= MAX_BYTES) out.push(path);
+  if ((EXT.has(extname(path).toLowerCase()) || SCALE_FILE.test(path)) && s.size <= MAX_BYTES) out.push(path);
 }
 
 // Nothing runs on import: a test that loads this file must not read a tree.
@@ -294,5 +391,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const p of paths) walk(resolve(p), list);
   const files = list.map((p) => ({ path: relative(process.cwd(), p).replace(/\\/g, '/') || p, text: readFileSync(p, 'utf8') }));
   const findings = lint(files);
-  process.stdout.write((args.includes('--json') ? JSON.stringify({ files: files.length, findings }, null, 2) : report(findings, files.length)) + '\n');
+  process.stdout.write((args.includes('--json') ? JSON.stringify({ files: files.length, findings, notes: findings.notes, limits: findings.limits }, null, 2) : report(findings, files.length)) + '\n');
 }

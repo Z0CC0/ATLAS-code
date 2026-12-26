@@ -10,10 +10,13 @@ fewer, each an icon with a visible label. From 1024 px: a sidebar or a top bar. 
 two, the layout of 1024 or of the phone, never a third design. A menu button hides only what
 does not fit: on a desktop with seven destinations or fewer, all are shown.
 The current place is marked by look and by `aria-current="page"`, so it is seen and spoken.
+A page that is not itself in the navigation (an article, an item, a step inside a section)
+marks the link of the section it belongs to with `aria-current="true"`; `page` is kept for
+the link that leads to the page itself.
 The bar keeps its items, order and position from page to page; a section with its own
 sub-navigation puts it inside the content.
 Check: three routes at 375 and at 1280; the bar's bounding box is the same on each within
-1 px, and exactly one link carries `aria-current`.
+1 px, and exactly one link carries `aria-current`, with `page` only on a route the bar lists.
 
 ## The address holds what a person would share
 
